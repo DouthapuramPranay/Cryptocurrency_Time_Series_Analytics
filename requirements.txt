@@ -6,4 +6,5 @@ plotly
 tensorflow
 textblob
 scikit-learn
+statsmodels>=0.12.0
 
