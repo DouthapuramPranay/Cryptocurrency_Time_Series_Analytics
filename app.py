@@ -10,7 +10,6 @@ import plotly.graph_objects as go
 from prophet import Prophet
 from statsmodels.tsa.arima.model import ARIMA
 from sklearn.preprocessing import MinMaxScaler
-from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense
@@ -21,21 +20,31 @@ from textblob import TextBlob
 # PAGE CONFIG
 # =====================================================
 st.set_page_config(
-    page_title="Cryptocurrency Time Series Analytics",
+    page_title="Cryptocurrency Analytics Dashboard",
     layout="wide"
 )
 
 # =====================================================
-# SIDEBAR CONTROLS
+# SESSION STATE
 # =====================================================
-st.sidebar.title("⚙️ Dashboard Controls")
-symbol = st.sidebar.text_input("Cryptocurrency Symbol", "BTC-USD")
-forecast_days = st.sidebar.slider("Forecast Horizon (Days)", 7, 60, 30)
-run = st.sidebar.button("🚀 Run Analysis")
+if "run_app" not in st.session_state:
+    st.session_state.run_app = False
+
+# =====================================================
+# SIDEBAR – USER CONTROLS
+# =====================================================
+st.sidebar.title("⚙️ Analysis Controls")
+
+symbol = st.sidebar.text_input("Cryptocurrency Symbol (Yahoo Finance)", "BTC-USD")
+forecast_days = st.sidebar.slider("Forecast Period (Days)", 7, 60, 30)
+
+if st.sidebar.button("🚀 Run Full Analysis"):
+    st.session_state.run_app = True
 
 # =====================================================
 # DATA LOADER
 # =====================================================
+@st.cache_data
 def load_data(symbol):
     df = yf.download(symbol, period="2y")
     if isinstance(df.columns, pd.MultiIndex):
@@ -44,13 +53,14 @@ def load_data(symbol):
     return df
 
 # =====================================================
-# MAIN APPLICATION
+# MAIN DASHBOARD
 # =====================================================
-if run:
+if st.session_state.run_app:
+
     df = load_data(symbol)
 
     if df.empty or len(df) < 150:
-        st.error("❌ Not enough data available")
+        st.error("❌ Insufficient historical data available")
         st.stop()
 
     # =================================================
@@ -61,7 +71,6 @@ if run:
     df['SMA_20'] = df['Close'].rolling(20).mean()
     df['SMA_50'] = df['Close'].rolling(50).mean()
 
-    # RSI
     delta = df['Close'].diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
@@ -69,25 +78,28 @@ if run:
     df['RSI'] = 100 - (100 / (1 + rs))
 
     # =================================================
-    # TITLE
+    # DASHBOARD TITLE
     # =================================================
-    st.title("📈 Cryptocurrency Time Series Analytics & Forecasting Dashboard")
-    st.caption("Data • Indicators • Forecasting • Evaluation • Sentiment • Strategy")
+    st.title("📈 Cryptocurrency Time Series Analysis & Forecasting")
+    st.caption(
+        "Technical Analysis • Forecasting Models • Market Sentiment • Risk Metrics • Trading Signals"
+    )
 
     # =================================================
-    # SECTION 1: EXECUTIVE KPIs
+    # SECTION 1: MARKET OVERVIEW
     # =================================================
-    st.header("📊 Executive Market Summary")
+    st.header("📊 Market Overview")
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Latest Closing Price", f"${df['Close'].iloc[-1]:.2f}")
-    c2.metric("Latest Daily Return", f"{df['Return'].iloc[-1]:.2%}")
-    c3.metric("Annualized Volatility", f"{df['Return'].std() * np.sqrt(252):.2%}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Current Price", f"${df['Close'].iloc[-1]:.2f}")
+    c2.metric("Daily Return", f"{df['Return'].iloc[-1]:.2%}")
+    c3.metric("Market Volatility", f"{df['Volatility'].iloc[-1]:.2%}")
+    c4.metric("RSI Value", f"{df['RSI'].iloc[-1]:.1f}")
 
     # =================================================
-    # SECTION 2: PRICE CANDLESTICK
+    # SECTION 2: PRICE ACTION
     # =================================================
-    st.header("🕯️ Price Movement – Candlestick Chart")
+    st.header("🕯️ Price Action & Candlestick Analysis")
 
     fig = go.Figure(go.Candlestick(
         x=df['Date'],
@@ -102,19 +114,31 @@ if run:
     # =================================================
     # SECTION 3: TREND ANALYSIS
     # =================================================
-    st.header("📈 Trend Analysis – Moving Averages")
+    st.header("📈 Trend Analysis Using Moving Averages")
 
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Close Price"))
-    fig.add_trace(go.Scatter(x=df['Date'], y=df['SMA_20'], name="SMA 20"))
-    fig.add_trace(go.Scatter(x=df['Date'], y=df['SMA_50'], name="SMA 50"))
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Closing Price"))
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['SMA_20'], name="20-Day SMA"))
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['SMA_50'], name="50-Day SMA"))
     fig.update_layout(template="plotly_dark")
     st.plotly_chart(fig, use_container_width=True)
 
     # =================================================
-    # SECTION 4: VOLATILITY & RISK
+    # SECTION 4: MOMENTUM ANALYSIS
     # =================================================
-    st.header("⚠️ Market Risk – Volatility Analysis")
+    st.header("📊 Momentum Analysis – Relative Strength Index (RSI)")
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['RSI'], name="RSI"))
+    fig.add_hline(y=70, line_dash="dash", annotation_text="Overbought Zone")
+    fig.add_hline(y=30, line_dash="dash", annotation_text="Oversold Zone")
+    fig.update_layout(template="plotly_dark", yaxis_range=[0, 100])
+    st.plotly_chart(fig, use_container_width=True)
+
+    # =================================================
+    # SECTION 5: VOLATILITY & RISK
+    # =================================================
+    st.header("⚠️ Market Risk & Volatility Analysis")
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=df['Date'], y=df['Volatility'], name="Rolling Volatility"))
@@ -122,54 +146,70 @@ if run:
     st.plotly_chart(fig, use_container_width=True)
 
     # =================================================
-    # SECTION 5: FORECASTING MODELS
+    # SECTION 6: MARKET REGIME IDENTIFICATION
     # =================================================
-    st.header("🔮 Time Series Forecasting Models")
+    st.header("🌍 Market Regime Identification")
 
-    tab1, tab2, tab3 = st.tabs(["Prophet Model", "ARIMA Model", "LSTM Model"])
+    price = df['Close'].iloc[-1]
+    sma50 = df['SMA_50'].iloc[-1]
+    vol = df['Volatility'].iloc[-1]
 
-    # ---------------- PROPHET ----------------
+    if price > sma50 and vol < df['Volatility'].mean():
+        regime = "🟢 Bullish Market Regime"
+    elif price < sma50 and vol > df['Volatility'].mean():
+        regime = "🔴 Bearish Market Regime"
+    else:
+        regime = "🟡 Sideways / Consolidation Phase"
+
+    st.subheader(regime)
+
+    # =================================================
+    # SECTION 7: PRICE FORECASTING MODELS
+    # =================================================
+    st.header("🔮 Price Forecasting Using Time Series Models")
+
+    tab1, tab2, tab3 = st.tabs([
+        "Prophet (Trend & Seasonality)",
+        "ARIMA (Statistical Model)",
+        "LSTM (Deep Learning Model)"
+    ])
+
     with tab1:
-        st.subheader("🔮 Prophet Forecast – Trend & Seasonality")
-
-        df_p = df[['Date', 'Close']].rename(columns={'Date':'ds','Close':'y'})
+        df_p = df[['Date', 'Close']].rename(columns={'Date': 'ds', 'Close': 'y'})
         df_p['ds'] = pd.to_datetime(df_p['ds']).dt.tz_localize(None)
-        df_p.dropna(inplace=True)
 
-        prophet_model = Prophet()
-        prophet_model.fit(df_p)
+        model = Prophet()
+        model.fit(df_p)
 
-        future = prophet_model.make_future_dataframe(periods=forecast_days)
-        prophet_forecast = prophet_model.predict(future)
+        future = model.make_future_dataframe(periods=forecast_days)
+        forecast = model.predict(future)
 
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=df_p['ds'], y=df_p['y'], name="Actual"))
-        fig.add_trace(go.Scatter(x=prophet_forecast['ds'], y=prophet_forecast['yhat'], name="Forecast"))
+        fig.add_trace(go.Scatter(x=df_p['ds'], y=df_p['y'], name="Historical Price"))
+        fig.add_trace(go.Scatter(x=forecast['ds'], y=forecast['yhat'], name="Forecasted Price"))
         fig.update_layout(template="plotly_dark")
         st.plotly_chart(fig, use_container_width=True)
 
-    # ---------------- ARIMA ----------------
     with tab2:
-        st.subheader("📉 ARIMA Forecast – Statistical Model")
-
         series = df['Close'].dropna()
-        arima_model = ARIMA(series, order=(5,1,0))
-        arima_fit = arima_model.fit()
-
+        arima = ARIMA(series, order=(5, 1, 0))
+        arima_fit = arima.fit()
         arima_forecast = arima_fit.forecast(steps=forecast_days)
-        future_dates = pd.date_range(df['Date'].iloc[-1], periods=forecast_days+1, freq='D')[1:]
+
+        future_dates = pd.date_range(
+            df['Date'].iloc[-1],
+            periods=forecast_days + 1,
+            freq='D'
+        )[1:]
 
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Actual"))
+        fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Historical Price"))
         fig.add_trace(go.Scatter(x=future_dates, y=arima_forecast, name="ARIMA Forecast"))
         fig.update_layout(template="plotly_dark")
         st.plotly_chart(fig, use_container_width=True)
 
-    # ---------------- LSTM ----------------
     with tab3:
-        st.subheader("🧠 LSTM Forecast – Deep Learning Model")
-
-        data = df['Close'].values.reshape(-1,1)
+        data = df['Close'].values.reshape(-1, 1)
         scaler = MinMaxScaler()
         scaled = scaler.fit_transform(data)
 
@@ -181,97 +221,130 @@ if run:
         X, y = np.array(X), np.array(y)
         X = X.reshape(X.shape[0], X.shape[1], 1)
 
-        lstm_model = Sequential([
-            LSTM(50, return_sequences=True, input_shape=(60,1)),
+        lstm = Sequential([
+            LSTM(50, return_sequences=True, input_shape=(60, 1)),
             LSTM(50),
             Dense(1)
         ])
-        lstm_model.compile(optimizer='adam', loss='mse')
-        lstm_model.fit(X, y, epochs=5, batch_size=32, verbose=0)
+        lstm.compile(optimizer='adam', loss='mse')
+        lstm.fit(X, y, epochs=5, batch_size=32, verbose=0)
 
-        last_seq = scaled[-60:].reshape(1,60,1)
-        lstm_preds = []
+        last_seq = scaled[-60:].reshape(1, 60, 1)
+        preds = []
 
         for _ in range(forecast_days):
-            pred = lstm_model.predict(last_seq, verbose=0)
-            lstm_preds.append(pred[0,0])
-            last_seq = np.concatenate((last_seq[:,1:,:], pred.reshape(1,1,1)), axis=1)
+            pred = lstm.predict(last_seq, verbose=0)
+            preds.append(pred[0, 0])
+            last_seq = np.concatenate(
+                (last_seq[:, 1:, :], pred.reshape(1, 1, 1)),
+                axis=1
+            )
 
-        lstm_preds = scaler.inverse_transform(
-            np.array(lstm_preds).reshape(-1,1)
+        preds = scaler.inverse_transform(
+            np.array(preds).reshape(-1, 1)
         ).flatten()
 
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Actual"))
-        fig.add_trace(go.Scatter(x=future_dates, y=lstm_preds, name="LSTM Forecast"))
+        fig.add_trace(go.Scatter(x=df['Date'], y=df['Close'], name="Historical Price"))
+        fig.add_trace(go.Scatter(x=future_dates, y=preds, name="LSTM Forecast"))
         fig.update_layout(template="plotly_dark")
         st.plotly_chart(fig, use_container_width=True)
 
     # =================================================
-    # SECTION 6: MODEL COMPARISON
+    # SECTION 8: MARKET SENTIMENT ANALYSIS
     # =================================================
-    st.header("📊 Forecast Model Comparison – MAE & RMSE")
+    st.header("📰 Market Sentiment Analysis (News & Social Media)")
 
-    eval_days = min(30, forecast_days)
-    actual = df['Close'].values[-eval_days:]
+    with st.form("sentiment_form"):
+        text = st.text_area("Paste Cryptocurrency News Headlines or Tweets")
+        analyze = st.form_submit_button("Analyze Sentiment")
 
-    metrics_df = pd.DataFrame({
-        "Model": ["Prophet", "ARIMA", "LSTM"],
-        "MAE": [
-            mean_absolute_error(actual, prophet_forecast['yhat'].values[-eval_days:]),
-            mean_absolute_error(actual, arima_fit.forecast(eval_days)),
-            mean_absolute_error(actual, lstm_preds[:eval_days])
-        ],
-        "RMSE": [
-            np.sqrt(mean_squared_error(actual, prophet_forecast['yhat'].values[-eval_days:])),
-            np.sqrt(mean_squared_error(actual, arima_fit.forecast(eval_days))),
-            np.sqrt(mean_squared_error(actual, lstm_preds[:eval_days]))
-        ]
-    })
-
-    st.dataframe(metrics_df, use_container_width=True)
-
-    fig = go.Figure()
-    fig.add_trace(go.Bar(x=metrics_df['Model'], y=metrics_df['MAE'], name="MAE"))
-    fig.add_trace(go.Bar(x=metrics_df['Model'], y=metrics_df['RMSE'], name="RMSE"))
-    fig.update_layout(template="plotly_dark", barmode="group")
-    st.plotly_chart(fig, use_container_width=True)
-
-    # =================================================
-    # SECTION 7: SENTIMENT ANALYSIS
-    # =================================================
-    st.header("📰 Market Sentiment Analysis")
-
-    text = st.text_area("Paste Crypto News / Tweets")
-    if text:
+    polarity = 0
+    if analyze and text.strip():
         polarity = TextBlob(text).sentiment.polarity
-        st.metric("Sentiment Polarity Score", f"{polarity:.2f}")
+
+        if polarity > 0.1:
+            st.success(f"📈 Overall Market Sentiment: Positive ({polarity:.2f})")
+        elif polarity < -0.1:
+            st.error(f"📉 Overall Market Sentiment: Negative ({polarity:.2f})")
+        else:
+            st.warning(f"⚖️ Overall Market Sentiment: Neutral ({polarity:.2f})")
 
     # =================================================
-    # SECTION 8: STRATEGY BACKTEST
+    # SECTION 9: SMART TRADING SIGNAL
     # =================================================
-    st.header("📉 Strategy Backtesting – SMA Strategy")
+    st.header("🤖 Intelligent Buy / Sell / Hold Signal")
+
+    signal = "HOLD"
+    reasons = []
+
+    if df['RSI'].iloc[-1] < 30:
+        reasons.append("RSI indicates oversold conditions")
+    if df['RSI'].iloc[-1] > 70:
+        reasons.append("RSI indicates overbought conditions")
+    if price > sma50:
+        reasons.append("Price is above long-term trend (SMA 50)")
+    if polarity > 0.1:
+        reasons.append("Positive market sentiment")
+    if polarity < -0.1:
+        reasons.append("Negative market sentiment")
+
+    if "RSI indicates oversold conditions" in reasons and "Positive market sentiment" in reasons:
+        signal = "🟢 BUY"
+    elif "RSI indicates overbought conditions" in reasons and "Negative market sentiment" in reasons:
+        signal = "🔴 SELL"
+
+    st.subheader(signal)
+    st.write("**Signal Rationale:**")
+    for r in reasons:
+        st.write("•", r)
+
+    # =================================================
+    # SECTION 10: STRATEGY BACKTESTING
+    # =================================================
+    st.header("📉 Strategy Backtesting & Performance Evaluation")
 
     df['Position'] = np.where(df['Close'] > df['SMA_20'], 1, 0)
     df['Strategy_Return'] = df['Position'].shift(1) * df['Return']
-    df['Equity_Curve'] = (1 + df['Strategy_Return']).cumprod()
+    df['Equity'] = (1 + df['Strategy_Return']).cumprod()
 
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=df['Date'], y=df['Equity_Curve'], name="Equity Curve"))
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['Equity'], name="Strategy Equity Curve"))
     fig.update_layout(template="plotly_dark")
     st.plotly_chart(fig, use_container_width=True)
 
+    max_dd = (df['Equity'] / df['Equity'].cummax() - 1).min()
+    sharpe = df['Strategy_Return'].mean() / df['Strategy_Return'].std() * np.sqrt(252)
+
+    c1, c2 = st.columns(2)
+    c1.metric("Maximum Drawdown", f"{max_dd:.2%}")
+    c2.metric("Sharpe Ratio", f"{sharpe:.2f}")
+
     # =================================================
-    # SECTION 9: DATA EXPLORER
+    # SECTION 11: AI-GENERATED MARKET SUMMARY
     # =================================================
-    st.header("📁 Data Explorer & Export")
+    st.header("🧠 AI-Generated Market Summary")
+
+    st.info(
+        f"The cryptocurrency is currently in a **{regime}**. "
+        f"The RSI value of **{df['RSI'].iloc[-1]:.1f}** indicates momentum conditions. "
+        f"Volatility analysis suggests "
+        f"{'elevated risk levels' if vol > df['Volatility'].mean() else 'relatively stable market conditions'}. "
+        f"Based on combined technical indicators, sentiment signals, and risk metrics, "
+        f"the recommended action is **{signal}**."
+    )
+
+    # =================================================
+    # SECTION 12: DATA EXPLORER
+    # =================================================
+    st.header("📁 Historical Data Explorer")
 
     st.dataframe(df, use_container_width=True)
     st.download_button(
         "⬇️ Download Dataset (CSV)",
         df.to_csv(index=False),
-        file_name=f"{symbol}_dataset.csv"
+        f"{symbol}_historical_data.csv"
     )
 
 else:
-    st.info("👈 Select options in the sidebar and click **Run Analysis**")
+    st.info("👈 Select parameters from the sidebar and click **Run Full Analysis**")
